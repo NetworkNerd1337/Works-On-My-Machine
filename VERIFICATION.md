@@ -176,22 +176,31 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     to the host, so leaving it on is the safe default — and the
     files now say so in a comment, because a learner copying a
     hardening tip would otherwise reintroduce the same break.
-15. **The Lab 06 drill hid its own failure point (found by CI,
-    Lab 06 drill).** The drill POSTed the note with `curl -ksS`
-    — no `-f`, output discarded — so a failed POST would exit 0
-    and the drill would back up a database that never had the
-    note, then fail at the final grep with no evidence of where
-    the note went. The backup (6.3 MB, real data) and the
-    restore both completed, and the health poll passed, so the
-    missing note was either never created or lost in the
-    restore — the log could not say which. Fixed the drill:
-    the POST now uses `-f` and prints the created note, and the
-    final check prints the restored list before grepping it, so
-    the next run identifies the exact link that breaks. Also
-    fixed a cosmetic bug in the same drill: `tar tzf | grep -q`
-    closes the pipe early, so tar died with "stdout: write
-    error" in the log (harmless without pipefail, but noisy) —
-    the `-q` is dropped so grep consumes the whole listing.
+15. **The Lab 06 drill hid its own failure point — and the
+    culprit was the POST, not the backup (found by CI, Lab 06
+    drill, two runs).** The drill POSTed the note with `curl -ksS`
+    — no `-f`, output discarded — so a failed POST exited 0 and
+    the drill backed up a database that never had the note, then
+    failed at the final grep with no evidence of where the note
+    went. The backup (6.3 MB, real data) and the restore both
+    completed, and the health poll passed, so the machinery was
+    never the problem. Adding `-f` and printing the response
+    exposed it in the next run: **the POST returned HTTP 502
+    from Caddy, 6ms after a health check returned 200.** Cause:
+    the previous drill ends with `docker kill` + restart, and
+    the first request after it can catch Caddy with a dead pooled
+    connection to the old container — Go retries a failed GET on
+    a fresh connection but never retries a POST. The earlier
+    run's failure is consistent with the same cause (its POST
+    had no `-f`, so a 502 there was invisible). Fixed the drill:
+    the create retries on 502/503/504 only (bounded, 5 attempts),
+    anything else fails loudly, and a failed create dumps
+    `docker compose ps` plus the notes and Caddy logs so a real
+    crash loop cannot hide. Also fixed a cosmetic bug in the same
+    drill: `tar tzf | grep -q` closes the pipe early, so tar died
+    with "stdout: write error" in the log (harmless without
+    pipefail, but noisy) — the `-q` is dropped so grep consumes
+    the whole listing.
 
 ## Known limitations (by design, not bugs)
 

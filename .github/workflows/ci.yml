@@ -287,12 +287,37 @@ jobs:
 
       - name: Lab 06 drill — backup, destroy, restore, the note survives
         run: |
-          # -f matters: without it a failed POST exits 0 and the
-          # drill would back up a database that never had the note,
-          # then fail at the end with no evidence of where it went.
-          curl -fksS --resolve notes.localhost:443:127.0.0.1 -X POST https://notes.localhost/api/notes \
-            -H 'Content-Type: application/json' \
-            -d '{"body": "lab06-note"}'
+          # The previous drill ends with `docker kill` + restart, so
+          # the first request after it can catch Caddy with a dead
+          # pooled connection to the old container. Go retries a
+          # failed GET on a fresh connection but never retries a
+          # POST — so a POST can 502 milliseconds after a health
+          # check returned 200 (exactly what the last run showed).
+          # Retry the create on 502/503/504 only, a few times;
+          # anything else fails loudly. A retried create can leave
+          # a duplicate lab06-note; the drill only asserts the note
+          # exists, so that is harmless. A learner doing Lab 06 by
+          # hand does not hit this — it is an artifact of running
+          # the kill test 6ms before this drill.
+          CODE=""
+          for _ in $(seq 1 5); do
+            CODE=$(curl -ksS -o /tmp/lab06-note.json -w "%{http_code}" --resolve notes.localhost:443:127.0.0.1 -X POST https://notes.localhost/api/notes -H 'Content-Type: application/json' -d '{"body": "lab06-note"}' || true)
+            echo "POST /api/notes -> $CODE $(cat /tmp/lab06-note.json 2>/dev/null)"
+            case "$CODE" in
+              201) break ;;
+              502|503|504) sleep 2 ;;
+              *) break ;;
+            esac
+          done
+          if [ "$CODE" != "201" ]; then
+            echo "--- notes container ---"
+            docker compose ps
+            docker logs homelab-notes --tail 40 2>&1 || true
+            echo "--- caddy container ---"
+            docker logs homelab-caddy --tail 40 2>&1 || true
+            echo "POST /api/notes never returned 201 (last code: $CODE)"
+            exit 1
+          fi
           bash tools/backup.sh
           test -f "$(ls -t backups/homelab-*.tar.gz | head -1)"
           # No -q here: grep -q closes the pipe early and tar dies
