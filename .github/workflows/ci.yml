@@ -82,7 +82,15 @@ jobs:
 
       - name: Bring up the lab stack
         run: |
-          docker compose up -d --build
+          docker compose up -d --build || {
+            echo "docker compose up failed. Container state:"
+            docker compose ps
+            for svc in caddy notes postgres uptime-kuma; do
+              echo "--- $svc log ---"
+              docker compose logs "$svc" --tail 60
+            done
+            exit 1
+          }
           # Poll both hostnames through the proxy — a fixed
           # sleep is how a previous series' CI failed on a
           # slow runner.
