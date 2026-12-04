@@ -7,10 +7,10 @@
 # Same two hostnames, with no scheme prefix — so Caddy enables
 # automatic HTTPS and issues certificates from its internal CA
 # for the .localhost names. No public domain, no DNS, no cost.
-{
-	admin off
-}
-
+#
+# The admin API stays on (localhost:2019 inside this container
+# only) — that is what `caddy reload` talks to. See the base
+# Caddyfile for why `admin off` is not used here.
 notes.localhost {
 	reverse_proxy notes:8000
 }

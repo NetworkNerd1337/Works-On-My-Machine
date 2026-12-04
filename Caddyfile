@@ -7,10 +7,11 @@
 # Nothing except Caddy publishes a port to your laptop. The notes app
 # and Uptime Kuma are only reachable through the proxy, on the
 # internal Compose network.
-{
-	admin off
-}
-
+#
+# The admin API stays on: it listens on localhost:2019 inside this
+# container only (never published to the host), and that is what
+# `caddy reload` talks to. Turning it off (`admin off`) breaks
+# reloads — the drill in Lab 04 caught exactly that.
 http://notes.localhost {
 	reverse_proxy notes:8000
 }

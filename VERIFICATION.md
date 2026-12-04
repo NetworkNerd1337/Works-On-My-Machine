@@ -165,6 +165,17 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     widened from `name=homelab-` to `name=homelab` so it matches
     the real names. A regression test now asserts the underscore
     separator in both scripts and in verify.sh.
+14. **Both Caddyfiles disabled the admin API, so `caddy reload`
+    could not work (found by CI, Lab 04 drill).** Each file had
+    a global `{ admin off }` block, which turns off the admin
+    endpoint on localhost:2019 — the exact endpoint `caddy
+    reload` posts the new config to. The drill failed with
+    "dial tcp [::1]:2019: connect: connection refused". Fixed
+    by removing `admin off` from both Caddyfiles. The admin API
+    is loopback-only inside the container and is never published
+    to the host, so leaving it on is the safe default — and the
+    files now say so in a comment, because a learner copying a
+    hardening tip would otherwise reintroduce the same break.
 
 ## Known limitations (by design, not bugs)
 
