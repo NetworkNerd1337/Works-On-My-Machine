@@ -1,0 +1,20 @@
+# Lab 04 — HTTPS Caddyfile.
+#
+# Copy this over Caddyfile to turn on local HTTPS:
+#   cp labs/04-reverse-proxy/Caddyfile.https Caddyfile
+#   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+#
+# Same two hostnames, with no scheme prefix — so Caddy enables
+# automatic HTTPS and issues certificates from its internal CA
+# for the .localhost names. No public domain, no DNS, no cost.
+{
+	admin off
+}
+
+notes.localhost {
+	reverse_proxy notes:8000
+}
+
+kuma.localhost {
+	reverse_proxy uptime-kuma:3001
+}

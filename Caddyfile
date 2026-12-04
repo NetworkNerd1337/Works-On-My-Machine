@@ -1,0 +1,20 @@
+# Works On My Machine — the homelab reverse proxy.
+#
+# Labs 00–03 use this file: plain HTTP on port 80, one hostname per
+# service. Lab 04 swaps in labs/04-reverse-proxy/Caddyfile.https, which
+# turns on local HTTPS (Caddy's internal CA) for the same hostnames.
+#
+# Nothing except Caddy publishes a port to your laptop. The notes app
+# and Uptime Kuma are only reachable through the proxy, on the
+# internal Compose network.
+{
+	admin off
+}
+
+http://notes.localhost {
+	reverse_proxy notes:8000
+}
+
+http://kuma.localhost {
+	reverse_proxy uptime-kuma:3001
+}

@@ -1,0 +1,343 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python3 -m pip install -r requirements.txt
+          # The app's own requirements too — the repo tests
+          # import the notes app, so Flask and psycopg must be
+          # installed here, not just in the Docker build.
+          python3 -m pip install -r app/requirements.txt
+
+      - name: Compile every Python file
+        run: |
+          find . -name '*.py' -not -path './.git/*' -not -path './.venv/*' -print0 \
+            | xargs -0 python3 -m py_compile
+
+      - name: Validate every YAML file
+        run: |
+          python3 -m pip install pyyaml
+          python3 - <<'EOF'
+          import glob, sys, yaml
+          bad = []
+          # The ** glob skips hidden directories, so .github needs its
+          # own pattern — otherwise the workflow files themselves are
+          # never validated.
+          patterns = ['**/*.yml', '**/*.yaml',
+                      '.github/**/*.yml', '.github/**/*.yaml']
+          paths = sorted({p for pat in patterns
+                          for p in glob.glob(pat, recursive=True)})
+          for path in paths:
+              if '.git/' in path or '.venv/' in path:
+                  continue
+              try:
+                  with open(path) as f:
+                      yaml.safe_load(f)
+              except yaml.YAMLError as exc:
+                  bad.append((path, exc))
+          if bad:
+              for path, exc in bad:
+                  print(f'{path}: {exc}')
+              sys.exit(1)
+          print(f'All {len(paths)} YAML files are valid.')
+          EOF
+
+      - name: Validate the Compose file
+        run: |
+          cp .env.example .env
+          docker compose config -q && echo "Compose file is valid."
+
+      - name: Syntax-check every shell script
+        run: |
+          find . -name '*.sh' -not -path './.git/*' -print0 \
+            | xargs -0 -n1 bash -n
+
+      - name: ShellCheck every shell script
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          fi
+          find . -name '*.sh' -not -path './.git/*' -print0 \
+            | xargs -0 shellcheck --severity=warning
+
+      - name: Run the repo tests (wiki links, lab structure, configs)
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/ -v -p no:cacheprovider
+
+      - name: Bring up the lab stack
+        run: |
+          docker compose up -d --build
+          # Poll both hostnames through the proxy — a fixed
+          # sleep is how a previous series' CI failed on a
+          # slow runner.
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 3 --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/health >/dev/null \
+              && curl -fsS --max-time 3 --resolve kuma.localhost:80:127.0.0.1 http://kuma.localhost/ -o /dev/null; then
+              echo "Stack is ready."
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS --max-time 3 --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/health >/dev/null || {
+            echo "Stack never became ready. Container state:"
+            docker compose ps
+            for svc in caddy notes postgres uptime-kuma; do
+              echo "--- $svc log ---"
+              docker compose logs "$svc" --tail 40
+            done
+            exit 1
+          }
+          curl -fsS --max-time 3 --resolve kuma.localhost:80:127.0.0.1 http://kuma.localhost/ -o /dev/null
+
+      - name: Lab 01 drill — the image fails without its environment, runs with it
+        run: |
+          docker build -t notes-app app/
+          # No DATABASE_URL: the container must exit non-zero
+          # with the clear error in its logs.
+          if docker run --name lab01-fail notes-app; then
+            echo "The image should have refused to start without DATABASE_URL."
+            exit 1
+          fi
+          docker logs lab01-fail | grep -q "DATABASE_URL is not set"
+          docker rm lab01-fail
+          echo "The image refuses to start without DATABASE_URL, as designed."
+          # With a database on a shared network, it answers.
+          docker network create lab01
+          docker run -d --name lab01-db --network lab01 \
+            -e POSTGRES_USER=notes -e POSTGRES_PASSWORD=notes-secret \
+            -e POSTGRES_DB=notes postgres:18.7
+          for _ in $(seq 1 30); do
+            if docker exec lab01-db pg_isready -U notes -d notes >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec lab01-db pg_isready -U notes -d notes
+          docker run -d --name lab01-app --network lab01 \
+            -p 127.0.0.1:8000:8000 \
+            -e DATABASE_URL=postgresql://notes:notes-secret@lab01-db:5432/notes \
+            notes-app
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 3 http://127.0.0.1:8000/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS --max-time 3 http://127.0.0.1:8000/health
+          docker exec lab01-app env | grep -q DATABASE_URL
+          docker logs lab01-app --tail 5 | grep -q "Database is ready"
+          docker stop lab01-app lab01-db
+          docker rm lab01-app lab01-db
+          docker network rm lab01
+          echo "Lab 01 drill passed."
+
+      - name: Lab 02 drill — the stack comes up healthy, data survives a restart
+        run: |
+          docker compose config -q
+          RUNNING=$(docker compose ps --format '{{.State}}' | grep -c '^running$')
+          test "$RUNNING" = "4"
+          test "$(docker network inspect homelab_default --format '{{len .Containers}}')" = "4"
+          curl -fsS --resolve notes.localhost:80:127.0.0.1 -X POST http://notes.localhost/api/notes \
+            -H 'Content-Type: application/json' \
+            -d '{"body": "lab02-note"}' >/dev/null
+          docker compose restart notes
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 3 --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/api/notes | grep -q lab02-note
+          echo "Lab 02 drill passed."
+
+      - name: Lab 03 drill — down keeps the data, down -v destroys it, restore brings it back
+        run: |
+          curl -fsS --resolve notes.localhost:80:127.0.0.1 -X POST http://notes.localhost/api/notes \
+            -H 'Content-Type: application/json' \
+            -d '{"body": "lab03-note"}' >/dev/null
+          bash tools/backup.sh
+          # Plain down: the note survives.
+          docker compose down
+          docker compose up -d
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 3 --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/api/notes | grep -q lab03-note
+          echo "The note survived docker compose down."
+          # down -v: the note is gone.
+          docker compose down -v
+          docker compose up -d
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 3 --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          if curl -fsS --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/api/notes | grep -q lab03-note; then
+            echo "The note survived down -v — it should not have."
+            exit 1
+          fi
+          echo "The note is gone after down -v, as expected."
+          # Restore: the note is back.
+          RESTORE_FORCE=1 bash tools/restore.sh "$(ls -t backups/homelab-*.tar.gz | head -1)"
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 3 --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/api/notes | grep -q lab03-note
+          echo "Lab 03 drill passed."
+
+      - name: Lab 04 drill — HTTPS answers, HTTP redirects, direct ports stay closed
+        run: |
+          cp labs/04-reverse-proxy/Caddyfile.https Caddyfile
+          docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+          for _ in $(seq 1 30); do
+            if curl -ksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -ksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" --resolve notes.localhost:80:127.0.0.1 http://notes.localhost/health)
+          test "$CODE" = "308"
+          echo "Plain HTTP redirects to HTTPS (308)."
+          if curl -fsS --max-time 2 http://127.0.0.1:8000/health >/dev/null 2>&1; then
+            echo "Port 8000 answers directly — it should not."
+            exit 1
+          fi
+          if curl -fsS --max-time 2 http://127.0.0.1:3001/ >/dev/null 2>&1; then
+            echo "Port 3001 answers directly — it should not."
+            exit 1
+          fi
+          echo "Lab 04 drill passed."
+
+      - name: Lab 05 drill — a config change recreates the app, the kill proves the restart policy
+        run: |
+          VERSION=$(curl -ksS --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+          test "$VERSION" = "1.0.0"
+          sed -i 's/^APP_VERSION=.*/APP_VERSION=1.1.0/' .env
+          docker compose up -d notes
+          for _ in $(seq 1 30); do
+            VERSION=$(curl -ksS --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version", ""))' 2>/dev/null || echo "")
+            if [ "$VERSION" = "1.1.0" ]; then
+              break
+            fi
+            sleep 2
+          done
+          test "$VERSION" = "1.1.0"
+          echo "Config change recreated the app at version 1.1.0."
+          sed -i 's/^APP_VERSION=.*/APP_VERSION=1.0.0/' .env
+          docker compose up -d notes
+          for _ in $(seq 1 30); do
+            VERSION=$(curl -ksS --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version", ""))' 2>/dev/null || echo "")
+            if [ "$VERSION" = "1.0.0" ]; then
+              break
+            fi
+            sleep 2
+          done
+          test "$VERSION" = "1.0.0"
+          docker inspect homelab-notes --format '{{.HostConfig.RestartPolicy.Name}}' | grep -q unless-stopped
+          docker inspect homelab-notes --format '{{json .HostConfig.LogConfig}}' | grep -q 'max-size":"10m'
+          docker kill homelab-notes
+          for _ in $(seq 1 30); do
+            if curl -ksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -ksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health
+          echo "Lab 05 drill passed."
+
+      - name: Lab 06 drill — backup, destroy, restore, the note survives
+        run: |
+          curl -ksS --resolve notes.localhost:443:127.0.0.1 -X POST https://notes.localhost/api/notes \
+            -H 'Content-Type: application/json' \
+            -d '{"body": "lab06-note"}' >/dev/null
+          bash tools/backup.sh
+          test -f "$(ls -t backups/homelab-*.tar.gz | head -1)"
+          tar tzf "$(ls -t backups/homelab-*.tar.gz | head -1)" | grep -q pgdata.tar.gz
+          docker compose down -v
+          test -z "$(docker volume ls -q --filter name=homelab- 2>/dev/null || true)"
+          RESTORE_FORCE=1 bash tools/restore.sh "$(ls -t backups/homelab-*.tar.gz | head -1)"
+          for _ in $(seq 1 60); do
+            if curl -ksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -ksS --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/api/notes | grep -q lab06-note
+          echo "Lab 06 drill passed."
+
+      - name: Capstone drill — verify fails on broken, passes on fixed
+        run: |
+          # Poll the healthy baseline first — the Lab 06 drill
+          # just restored the stack, and Postgres takes a few
+          # seconds to be ready for the verifier's checks.
+          SETTLED=0
+          for _ in $(seq 1 60); do
+            if bash labs/capstone/verify.sh; then
+              SETTLED=1
+              break
+            fi
+            sleep 2
+          done
+          test "$SETTLED" = "1"
+          echo "verify.sh passed on the healthy stack."
+          bash labs/capstone/break-it.sh
+          # The stack is gone, so the verifier must fail —
+          # poll until it does, rather than assuming the first
+          # run already sees the breakage.
+          BROKEN=0
+          for _ in $(seq 1 60); do
+            if ! bash labs/capstone/verify.sh; then
+              BROKEN=1
+              break
+            fi
+            sleep 2
+          done
+          test "$BROKEN" = "1"
+          echo "verify.sh correctly failed on the broken stack."
+          bash labs/capstone/fix-it.sh
+          # The restore brings the stack back up; Postgres
+          # needs a few seconds before the verifier's note
+          # round-trip can pass. Poll instead of sleeping.
+          for _ in $(seq 1 60); do
+            if bash labs/capstone/verify.sh; then
+              echo "verify.sh passed on the fixed stack."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "verify.sh never passed after fix-it.sh."
+          exit 1
+
+      - name: Tear down the lab stack
+        if: always()
+        run: |
+          if [ -f docker-compose.yml ]; then
+            docker compose down -v || true
+          fi
+          docker rm -f lab01-app lab01-db 2>/dev/null || true
+          docker network rm lab01 2>/dev/null || true
+          rm -rf /tmp/capstone-broken
