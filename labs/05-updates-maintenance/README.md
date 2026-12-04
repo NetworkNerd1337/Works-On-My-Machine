@@ -87,10 +87,12 @@ Eight checks. If any of them fails, the update is not done.
 ### 3. Prove the restart policy works
 
 Every service in the Compose file has `restart: unless-stopped`.
-Kill the notes container the rude way and watch what happens:
+Crash the notes container and watch what happens — from *inside*
+the container, so Docker sees a crash rather than a deliberate
+stop:
 
 ```bash
-docker kill homelab-notes
+docker exec homelab-notes sh -c 'kill -9 1'
 sleep 3
 docker compose ps
 curl --resolve notes.localhost:443:127.0.0.1 -k https://notes.localhost/health
@@ -100,10 +102,20 @@ Expected: the notes container is `running` again, and the health
 endpoint answers. Docker restarted it because the policy says
 so. `unless-stopped` means "always restart, unless a human
 deliberately stopped it" — which is what you want on a machine
-that reboots at 3 a.m. for updates. The other policies:
-`no` (never restart), `on-failure` (only on a non-zero exit),
-`always` (restart even after a deliberate stop — surprising after
-a reboot, which is why this stack does not use it).
+that reboots at 3 a.m. for updates.
+
+The distinction matters: `docker kill homelab-notes` does the
+same thing from the *outside*, and Docker treats that as you
+deliberately stopping it — the policy does not fire, and the
+container stays stopped (`docker compose ps` shows
+`Exited (137)` and the restart count stays at 0). A process
+dying by itself is a crash, and that is what the policy is for.
+If you try the outside kill, bring the container back with
+`docker compose up -d notes` before moving on. The other
+policies: `no` (never restart), `on-failure` (only on a
+non-zero exit), `always` (restart even after a deliberate
+stop — surprising after a reboot, which is why this stack does
+not use it).
 
 ### 4. Prove log rotation is configured
 
@@ -162,9 +174,13 @@ can say out loud what you are deleting and why.
   recreate — you are looking at a cached response, or the old
   container is still running. `docker compose ps` shows the
   container's age; a fresh one is seconds old.
-- `docker kill` left the container `restarting` — that is the
-  policy working. Wait a few seconds; if it never becomes
-  healthy, read `docker compose logs notes`.
+- `docker kill` left the container stopped instead of restarting
+  it — that is Docker working as designed, not a bug: an explicit
+  kill is treated as a deliberate stop, so the restart policy does
+  not fire. Crash it from the inside instead
+  (`docker exec homelab-notes sh -c 'kill -9 1'`) and watch it
+  come back. Bring a killed container back with
+  `docker compose up -d notes`.
 - `prune` freed almost nothing — that means the stack is tidy
   already. `docker system df` shows where the space actually is.
 
@@ -173,6 +189,6 @@ can say out loud what you are deleting and why.
 - [ ] Changing `APP_VERSION` in `.env` and running `up -d notes` changes the version in `/health`
 - [ ] `docker compose pull` + `up -d` recreates a service from the pulled image
 - [ ] `bash labs/capstone/verify.sh` passes after the update
-- [ ] `docker kill homelab-notes` results in a running container a few seconds later
+- [ ] Crashing the notes app from inside its container (`docker exec homelab-notes sh -c 'kill -9 1'`) results in a running container a few seconds later
 - [ ] `docker inspect` shows `MaxSize: 10m, MaxFile: 3` on the notes container
 - [ ] `docker system prune` runs and you can say what it removed

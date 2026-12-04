@@ -237,6 +237,25 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     next run shows the container exited or OOM-killed, the fix
     belongs in the stack; if it shows the container running but
     unreachable, the fix belongs in Caddy/DNS.
+17. **`docker kill` does not trigger the restart policy (found
+    by CI, Lab 05 drill — the lab's own premise was wrong).**
+    The drill killed the notes container and waited 60s: the app
+    never served a 200 again. The failure dump showed why:
+    `status=exited exit=137 oom=false restarts=0` — Docker
+    treats an explicit kill as a deliberate stop, so the policy
+    stays quiet and the container stays stopped. (An independent
+    measured source agrees: `docker kill` under `unless-stopped`
+    leaves `status=exited code=137 restarts=0`.) The earlier
+    runs' "the app came back, then vanished" readings were the
+    same phenomenon seen through a poll that accepted a 502 as
+    "up" (bug 15's `-f` fix exposed it). The fix is to crash the
+    process from *inside* the container —
+    `docker exec homelab-notes sh -c 'kill -9 1'` (the `sh -c`
+    form, because `kill` is a shell builtin and the slim image
+    may not ship it as a binary) — which the daemon sees as an
+    unexpected exit and restarts. Lab 05's README, checklist,
+    troubleshooting, and wiki now teach the distinction, and the
+    drill uses the in-container crash.
 
 ## Known limitations (by design, not bugs)
 

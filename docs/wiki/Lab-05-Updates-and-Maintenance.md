@@ -21,10 +21,14 @@ container that died at 3 a.m., and logs that never stop growing.
    you edit the tag first, then pull, then recreate with
    `docker compose up -d`. Verify after every update with
    `bash labs/capstone/verify.sh`.
-3. **Prove the restart policy works:** `docker kill
-   homelab-notes` and watch Docker restart it. Every service
+3. **Prove the restart policy works:** crash the notes app from
+   inside its own container — `docker exec homelab-notes
+   sh -c 'kill -9 1'` — and watch Docker restart it. Every service
    has `restart: unless-stopped` — always restart, unless a human
-   deliberately stopped it. That is the 3 a.m. plan.
+   deliberately stopped it. That is the 3 a.m. plan. Note the
+   distinction: `docker kill` from the outside is treated as a
+   deliberate stop, so the policy does not fire; a crash from the
+   inside is what the policy is for.
 4. **Prove log rotation is configured:** `docker inspect` shows
    `MaxSize: 10m, MaxFile: 3` — each container keeps at most
    three 10 MB log files. Without that, logs grow forever and a

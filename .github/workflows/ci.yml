@@ -248,7 +248,7 @@ jobs:
           fi
           echo "Lab 04 drill passed."
 
-      - name: Lab 05 drill — a config change recreates the app, the kill proves the restart policy
+      - name: Lab 05 drill — a config change recreates the app, the crash proves the restart policy
         run: |
           VERSION=$(curl -ksS --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
           test "$VERSION" = "1.0.0"
@@ -275,7 +275,14 @@ jobs:
           test "$VERSION" = "1.0.0"
           docker inspect homelab-notes --format '{{.HostConfig.RestartPolicy.Name}}' | grep -q unless-stopped
           docker inspect homelab-notes --format '{{json .HostConfig.LogConfig}}' | grep -q 'max-size":"10m'
-          docker kill homelab-notes
+          # Crash the app from *inside* its own container, so the
+          # daemon sees an unexpected exit and the restart policy
+          # fires. `docker kill` from the outside does NOT do this:
+          # Docker treats an explicit kill as a deliberate stop, so
+          # the policy stays quiet and the container stays stopped
+          # (measured in CI: Exited (137), restart count 0). The
+          # in-container kill is the real crash test.
+          docker exec homelab-notes sh -c 'kill -9 1'
           RECOVERED=0
           for _ in $(seq 1 30); do
             if curl -fksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health >/dev/null 2>&1; then
@@ -294,7 +301,7 @@ jobs:
             docker logs homelab-postgres --tail 20 2>&1 || true
             echo "--- caddy container ---"
             docker logs homelab-caddy --tail 20 2>&1 || true
-            echo "app did not recover after docker kill"
+            echo "app did not recover after the crash"
             exit 1
           fi
           curl -fksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health
@@ -327,7 +334,7 @@ jobs:
             echo "/health never returned 200 after the kill test"
             exit 1
           fi
-          # The previous drill ends with `docker kill` + restart, so
+          # The previous drill ends with a crash + restart, so
           # the first request after it can catch Caddy with a dead
           # pooled connection to the old container. Go retries a
           # failed GET on a fresh connection but never retries a
