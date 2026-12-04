@@ -192,12 +192,26 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     connection to the old container — Go retries a failed GET on
     a fresh connection but never retries a POST. The earlier
     run's failure is consistent with the same cause (its POST
-    had no `-f`, so a 502 there was invisible). Fixed the drill:
-    the create retries on 502/503/504 only (bounded, 5 attempts),
-    anything else fails loudly, and a failed create dumps
-    `docker compose ps` plus the notes and Caddy logs so a real
-    crash loop cannot hide. Also fixed a cosmetic bug in the same
-    drill: `tar tzf | grep -q` closes the pipe early, so tar died
+    had no `-f`, so a 502 there was invisible). The retry did not
+    fix it: the next run 502'd on all five attempts over 10s, and
+    the container dump showed why the retry could not help — the
+    notes container was gone from `docker compose ps` entirely,
+    and Caddy's log showed the failure changing from `connection
+    refused` on 172.18.0.4:8000 to `lookup notes on 127.0.0.11:53:
+    server misbehaving`, i.e. the name stopped resolving. The
+    same Caddy log exposed a second, older bug: **Lab 05's kill
+    poll has no `-f`, so it breaks on a 502** — its two GETs
+    during the poll both returned 502, yet the drill "passed"
+    without the app ever serving a 200 after the kill. The Lab 04
+    poll and the Lab 06 restore poll had the same latent flaw.
+    Fixed: `-f` on all five health curls (Lab 04 poll + check,
+    Lab 05 kill poll + check, Lab 06 restore poll); a readiness
+    gate in Lab 06 that waits for a real 200 before the POST;
+    and a failure dump that shows `docker ps -a` plus `docker
+    inspect` (status, exit code, OOM flag, restart count) so the
+    next run can tell a crashed container from a removed one from
+    a DNS failure. Also fixed a cosmetic bug in the same drill:
+    `tar tzf | grep -q` closes the pipe early, so tar died
     with "stdout: write error" in the log (harmless without
     pipefail, but noisy) — the `-q` is dropped so grep consumes
     the whole listing.
