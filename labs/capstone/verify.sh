@@ -51,8 +51,9 @@ check "$?" "docker compose config validates"
 
 # 2. All four services are running.
 RUNNING=$(docker compose ps --format '{{.State}}' 2>/dev/null | grep -c '^running$' || true)
-[ "$RUNNING" = "4" ]
-check "$?" "all 4 services running (found $RUNNING)"
+STATUS=1
+[ "$RUNNING" = "4" ] && STATUS=0
+check "$STATUS" "all 4 services running (found $RUNNING)"
 
 # 3. The notes app answers through the proxy.
 probe notes.localhost /health
