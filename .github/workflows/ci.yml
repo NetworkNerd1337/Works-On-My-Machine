@@ -287,12 +287,17 @@ jobs:
 
       - name: Lab 06 drill — backup, destroy, restore, the note survives
         run: |
-          curl -ksS --resolve notes.localhost:443:127.0.0.1 -X POST https://notes.localhost/api/notes \
+          # -f matters: without it a failed POST exits 0 and the
+          # drill would back up a database that never had the note,
+          # then fail at the end with no evidence of where it went.
+          curl -fksS --resolve notes.localhost:443:127.0.0.1 -X POST https://notes.localhost/api/notes \
             -H 'Content-Type: application/json' \
-            -d '{"body": "lab06-note"}' >/dev/null
+            -d '{"body": "lab06-note"}'
           bash tools/backup.sh
           test -f "$(ls -t backups/homelab-*.tar.gz | head -1)"
-          tar tzf "$(ls -t backups/homelab-*.tar.gz | head -1)" | grep -q pgdata.tar.gz
+          # No -q here: grep -q closes the pipe early and tar dies
+          # with "stdout: write error" (cosmetic, but noisy).
+          tar tzf "$(ls -t backups/homelab-*.tar.gz | head -1)" | grep pgdata.tar.gz
           docker compose down -v
           test -z "$(docker volume ls -q --filter name=homelab 2>/dev/null || true)"
           RESTORE_FORCE=1 bash tools/restore.sh "$(ls -t backups/homelab-*.tar.gz | head -1)"
@@ -302,7 +307,10 @@ jobs:
             fi
             sleep 2
           done
-          curl -ksS --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/api/notes | grep -q lab06-note
+          # Print the restored list before asserting: if the note
+          # is missing, the log shows whether the list is empty,
+          # holds other notes, or is an error page.
+          curl -fksS --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/api/notes | tee /dev/stderr | grep -q lab06-note
           echo "Lab 06 drill passed."
 
       - name: Capstone drill — verify fails on broken, passes on fixed
