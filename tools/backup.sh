@@ -33,12 +33,16 @@ VOL_TMP="$(mktemp -d)"
 trap 'rm -rf "$VOL_TMP"' EXIT
 
 for vol in "${VOLUMES[@]}"; do
-  echo "Archiving volume homelab-$vol..."
+  # Compose names volumes <project>_<volume> — underscore, not
+  # hyphen. This file pins `name: homelab`, so the real volumes are
+  # homelab_pgdata, homelab_kuma-data, homelab_caddy-data. A hyphen
+  # here silently backs up an empty volume instead of failing.
+  echo "Archiving volume homelab_$vol..."
   # A missing volume (backup before the first `up`) backs up as
   # empty instead of aborting the script mid-run with the stack down.
-  docker volume create "homelab-$vol" >/dev/null 2>&1 || true
+  docker volume create "homelab_$vol" >/dev/null 2>&1 || true
   docker run --rm \
-    -v "homelab-$vol:/data:ro" \
+    -v "homelab_$vol:/data:ro" \
     -v "$VOL_TMP:/backup" \
     alpine:3.21 tar czf "/backup/$vol.tar.gz" -C /data .
 done

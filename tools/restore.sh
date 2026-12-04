@@ -43,11 +43,14 @@ echo "Removing current stack state..."
 docker compose down -v || true
 
 for vol in pgdata kuma-data caddy-data; do
-  echo "Restoring volume homelab-$vol..."
-  docker volume create "homelab-$vol" >/dev/null || true
-  docker run --rm -v "homelab-$vol:/data" alpine:3.21 \
+  # Compose names volumes <project>_<volume> — underscore, not
+  # hyphen (see backup.sh). A hyphen here restores into a volume
+  # the stack never reads.
+  echo "Restoring volume homelab_$vol..."
+  docker volume create "homelab_$vol" >/dev/null || true
+  docker run --rm -v "homelab_$vol:/data" alpine:3.21 \
     sh -c "find /data -mindepth 1 -delete"
-  docker run --rm -v "homelab-$vol:/data" -v "$WORK:/backup" alpine:3.21 \
+  docker run --rm -v "homelab_$vol:/data" -v "$WORK:/backup" alpine:3.21 \
     tar xzf "/backup/$vol.tar.gz" -C /data
 done
 

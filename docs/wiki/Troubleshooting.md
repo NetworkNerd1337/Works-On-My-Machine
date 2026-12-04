@@ -52,7 +52,7 @@ the problem is yours.
 ## Data
 
 - **A note is gone after `docker compose down`** — that should
-  not happen. Check that `homelab-pgdata` is still listed by
+  not happen. Check that `homelab_pgdata` is still listed by
   `docker volume ls`. If it is not, something ran `down -v` or
   `docker volume prune`.
 - **A note is missing after a restore** — the backup was taken

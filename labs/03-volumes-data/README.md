@@ -18,10 +18,10 @@ exactly where, and what happens when that somewhere goes away.
 
 ```bash
 docker volume ls
-docker volume inspect homelab-pgdata
+docker volume inspect homelab_pgdata
 ```
 
-Expected: a volume named `homelab-pgdata`, with a `Mountpoint`
+Expected: a volume named `homelab_pgdata`, with a `Mountpoint`
 under Docker's data directory (on Docker Desktop, inside the VM).
 That directory is not yours to edit — Docker owns it. The volume
 is the unit you manage; the files inside it are Postgres's business.
@@ -125,7 +125,7 @@ paragraph you trust.
 
 - `docker volume inspect` says `no such volume` — the project
   name matters. This stack sets `name: homelab` in the Compose
-  file, so volumes are `homelab-pgdata`. If you run Compose from
+  file, so volumes are `homelab_pgdata`. If you run Compose from
   another directory without the file, the project name changes.
 - The note is gone after plain `docker compose down` — that
   should not happen. Check that `pgdata` is still listed by
@@ -140,7 +140,7 @@ paragraph you trust.
 
 ## Check your work
 
-- [ ] `docker volume inspect homelab-pgdata` shows a mountpoint
+- [ ] `docker volume inspect homelab_pgdata` shows a mountpoint
 - [ ] The volume test note survives `docker compose down` + `up -d`
 - [ ] The note is gone after `docker compose down -v` + `up -d`
 - [ ] You can explain why the Caddyfile is a bind mount and `pgdata` is a named volume

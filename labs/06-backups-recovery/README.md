@@ -67,7 +67,7 @@ docker compose down -v
 docker volume ls
 ```
 
-Expected: no `homelab-*` volumes. The database, the Kuma data,
+Expected: no `homelab_*` volumes. The database, the Kuma data,
 the Caddy data — all gone. This is the disaster, simulated on
 your own terms.
 
@@ -163,7 +163,7 @@ them off the machine.
 ## Check your work
 
 - [ ] A backup archive exists in `backups/` and `tar tzf` shows all seven entries
-- [ ] After `docker compose down -v`, no `homelab-*` volumes remain
+- [ ] After `docker compose down -v`, no `homelab_*` volumes remain
 - [ ] After `restore.sh`, `bash labs/capstone/verify.sh` passes 8/8
 - [ ] The "lab 06 note — must survive" is listed after the restore
 - [ ] You can say where the second copy of the backup lives (or will live)

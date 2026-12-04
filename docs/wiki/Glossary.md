@@ -17,7 +17,7 @@
   destroyed by `down -v`.
 - **Project name** — The prefix Compose puts on containers,
   networks, and volumes. This stack sets `name: homelab`, so
-  the database volume is `homelab-pgdata`.
+  the database volume is `homelab_pgdata`.
 - **Restart policy** — What Docker does when a container exits.
   `unless-stopped` means "always restart, unless a human
   deliberately stopped it".

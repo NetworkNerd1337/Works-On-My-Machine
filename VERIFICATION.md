@@ -146,6 +146,25 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     volume by name, not by mount path. Why the SELECT series
     never hit this: its Postgres ran as an ephemeral CI service
     container with no volume mount at all.
+13. **Backup/restore used the wrong volume names — hyphen instead
+    of Compose's underscore (found by CI, Lab 03 drill).**
+    Both scripts addressed the volumes as `homelab-$vol`
+    (`homelab-pgdata`, `homelab-kuma-data`, `homelab-caddy-data`),
+    but Compose names volumes `<project>_<volume>`:
+    `homelab_pgdata`, `homelab_kuma-data`, `homelab_caddy-data`.
+    The backup therefore tarred empty volumes it had just created
+    (bug 7's `docker volume create` guard, meant for
+    backup-before-first-up, masked the failure completely), and
+    the restore put the empty tarballs back into volumes the
+    stack never reads — while `down -v` had destroyed the real
+    data. The Lab 03 drill caught it: the note survived `down`,
+    was correctly gone after `down -v`, and was still gone after
+    the restore. Fixed in backup.sh, restore.sh, verify.sh
+    (which also inspected `homelab-pgdata`), the Lab 03 README,
+    and three wiki pages; the Lab 06 drill's volume filter was
+    widened from `name=homelab-` to `name=homelab` so it matches
+    the real names. A regression test now asserts the underscore
+    separator in both scripts and in verify.sh.
 
 ## Known limitations (by design, not bugs)
 

@@ -88,7 +88,7 @@ ls backups/homelab-*.tar.gz >/dev/null 2>&1
 check "$?" "a backup file exists in backups/"
 
 # 7. The database volume exists.
-docker volume inspect homelab-pgdata >/dev/null 2>&1
+docker volume inspect homelab_pgdata >/dev/null 2>&1
 check "$?" "pgdata volume exists"
 
 # 8. No container is unhealthy or stuck starting. The TOTAL

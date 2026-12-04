@@ -294,7 +294,7 @@ jobs:
           test -f "$(ls -t backups/homelab-*.tar.gz | head -1)"
           tar tzf "$(ls -t backups/homelab-*.tar.gz | head -1)" | grep -q pgdata.tar.gz
           docker compose down -v
-          test -z "$(docker volume ls -q --filter name=homelab- 2>/dev/null || true)"
+          test -z "$(docker volume ls -q --filter name=homelab 2>/dev/null || true)"
           RESTORE_FORCE=1 bash tools/restore.sh "$(ls -t backups/homelab-*.tar.gz | head -1)"
           for _ in $(seq 1 60); do
             if curl -ksS --max-time 3 --resolve notes.localhost:443:127.0.0.1 https://notes.localhost/health >/dev/null 2>&1; then

@@ -7,7 +7,7 @@ exactly where, and what happens when that somewhere goes away.
 ## Steps
 
 1. **Find where the data lives:** `docker volume inspect
-   homelab-pgdata`. The volume is the unit you manage; the files
+   homelab_pgdata`. The volume is the unit you manage; the files
    inside it are Postgres's business.
 2. **Prove a named volume survives `down`:** create a note,
    `docker compose down`, `up -d` — the note is still there.

@@ -182,6 +182,21 @@ def test_backup_and_restore_name_the_same_volumes():
         "backup.sh must stop the stack before copying volumes"
     )
     assert "docker compose up -d" in restore
+    # Regression test for the CI Lab 03 failure: Compose names
+    # volumes <project>_<volume> — underscore, not hyphen. The
+    # scripts once used `homelab-$vol`, which silently backed up
+    # (and restored) empty volumes the stack never reads, because
+    # the volume-create guard creates whatever name it is given.
+    for script in (backup, restore):
+        assert "homelab_$vol" in script, (
+            "volume names must use Compose's underscore separator"
+        )
+    for bad in ("homelab-pgdata", "homelab-kuma-data", "homelab-caddy-data"):
+        assert bad not in backup, f"backup.sh uses wrong volume name {bad}"
+        assert bad not in restore, f"restore.sh uses wrong volume name {bad}"
+    verify = (ROOT / "labs" / "capstone" / "verify.sh").read_text()
+    assert "homelab_pgdata" in verify
+    assert "homelab-pgdata" not in verify
 
 
 def test_capstone_verify_has_eight_checks():
