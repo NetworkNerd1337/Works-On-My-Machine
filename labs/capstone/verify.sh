@@ -15,6 +15,12 @@ cd "${1:-.}" || exit 1
 
 FAIL=0
 
+# Unique marker for the round-trip note, so check 5 proves a fresh
+# note was created and read back — not an old one left over from an
+# earlier run. (It must be defined: the script runs with `set -u`,
+# and an undefined MARK killed the whole verifier at check 5.)
+MARK="verify-$(date +%s)"
+
 check() {
   if [ "$1" = "0" ]; then
     echo "PASS: $2"

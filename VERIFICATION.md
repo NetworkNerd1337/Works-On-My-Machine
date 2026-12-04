@@ -256,6 +256,21 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     unexpected exit and restarts. Lab 05's README, checklist,
     troubleshooting, and wiki now teach the distinction, and the
     drill uses the in-container crash.
+18. **verify.sh referenced an undefined `$MARK` — `set -u`
+    killed the whole verifier at check 5 (found by CI, capstone
+    drill — the first time the capstone ever ran).** Check 5 posts
+    a note with body `$MARK` and greps the list for it, but no
+    line in the script ever defined MARK — the builder's check
+    collapse (bug 2) introduced the variable without a
+    definition. With `set -u`, the first reference is fatal:
+    `labs/capstone/verify.sh: line 71: MARK: unbound variable`,
+    the script exits 1 after checks 1–4 pass, and the drill's
+    baseline poll never settles. The fix defines
+    `MARK="verify-$(date +%s)"` at the top, so the round-trip
+    proves a fresh note was created and read back, not an old
+    one. (The drill's baseline poll masked the cause by repeating
+    the same 4 PASSes + error 60 times — the error line was the
+    diagnosis, not the repetition.)
 
 ## Known limitations (by design, not bugs)
 
