@@ -215,6 +215,28 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     with "stdout: write error" in the log (harmless without
     pipefail, but noisy) — the `-q` is dropped so grep consumes
     the whole listing.
+16. **Lab 05's kill poll passed on a 502 — and the app genuinely
+    does not recover after `docker kill` in CI (found by CI, Lab 05
+    drill).** The `-f` fix moved the failure upstream: Lab 05 now
+    fails instead of passing on a 502, and its poll saw 60s of
+    502s after the kill — the app never served a 200 again. In
+    the previous run it did restart (gunicorn logged a clean
+    start 4s after the kill) and then vanished within ~2s: gone
+    from `docker compose ps`, and Caddy's log changed from
+    `connection refused` on 172.18.0.4:8000 to `lookup notes on
+    127.0.0.11:53: server misbehaving`. Ruled out: schema.sql is
+    `CREATE TABLE IF NOT EXISTS` (idempotent), the entrypoint is
+    a clean wait-for-db-then-gunicorn, and the version polls prove
+    the app serves 200s fine after `up -d notes` recreations —
+    so it is specific to the kill + same-container restart path.
+    The container's post-kill state is still unknown (`docker
+    compose ps` may hide stopped containers, and the earlier dump
+    had no `inspect`), so Lab 05 now dumps `docker ps -a` plus
+    `docker inspect` (status, exit code, OOM flag, restart count)
+    and the notes/Postgres/Caddy logs when recovery fails. If the
+    next run shows the container exited or OOM-killed, the fix
+    belongs in the stack; if it shows the container running but
+    unreachable, the fix belongs in Caddy/DNS.
 
 ## Known limitations (by design, not bugs)
 
