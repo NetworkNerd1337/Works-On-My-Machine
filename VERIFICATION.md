@@ -26,7 +26,8 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
 - **pytest: 15 passed** in a fresh venv (`$HOME/wm-venv`),
   run with `PYTHONDONTWRITEBYTECODE=1 -p no:cacheprovider`.
 - **ShellCheck clean** (`--severity=warning`) on all 7 shell
-  scripts. **bash -n clean** on all of them.
+  scripts — as verified at build time. CI's newer ShellCheck
+  later caught SC2319 in verify.sh anyway; see bug 11.
 - **All 3 YAML files parse**, including `.github/workflows/`
   explicitly (Python `**` globs skip hidden directories).
 - **`docker compose config -q` validates** (local Compose CLI
@@ -121,6 +122,30 @@ Checked against the Docker Hub API and PyPI on 2026-12-04
     The header comment named the break/fix scripts, failing the
     assertion that verify.sh does not reference them. Reworded
     the comment.
+11. **ShellCheck SC2319 in verify.sh (found by CI, first run).**
+    `check "$?"` after a `[ ... ]` test: `$?` there refers to a
+    condition, not a command. Fixed by computing a `STATUS`
+    variable (`STATUS=1; [ ... ] && STATUS=0`) and passing that
+    to `check`. The first fix attempt (an if/else with two
+    `check` calls) broke the "exactly 8 checks" test, which
+    counts `^check ` lines — the STATUS form keeps one call.
+    Local ShellCheck had passed the file; the runner's newer
+    version flags it.
+12. **Postgres 18+ refuses a volume at /var/lib/postgresql/data
+    (found by CI, second run — a real stack bug).** The 18+
+    image stores data in a major-version-specific directory
+    under `/var/lib/postgresql`, and its entrypoint errors out
+    when the old path is mounted ("there appears to be
+    PostgreSQL data in /var/lib/postgresql/data (unused
+    mount/volume)"). The container restarted in a loop and the
+    `service_healthy` dependency never became healthy — the
+    stack failed to come up half a second after starting. Fixed
+    by mounting `pgdata` at `/var/lib/postgresql`, exactly as
+    the image's own error message prescribes. Only the Compose
+    file changed: every lab, script, and test references the
+    volume by name, not by mount path. Why the SELECT series
+    never hit this: its Postgres ran as an ephemeral CI service
+    container with no volume mount at all.
 
 ## Known limitations (by design, not bugs)
 

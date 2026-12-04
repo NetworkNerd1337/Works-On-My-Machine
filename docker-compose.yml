@@ -54,7 +54,13 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-notes-secret}
       POSTGRES_DB: ${POSTGRES_DB:-notes}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # Postgres 18+ refuses a volume mounted directly at
+      # /var/lib/postgresql/data (its entrypoint errors out: the
+      # 18+ image stores data in a major-version-specific directory
+      # under /var/lib/postgresql, and the old mount point would be
+      # unused). Mount the parent instead — data lands in a
+      # versioned subdirectory, and pg_upgrade across majors works.
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-notes} -d ${POSTGRES_DB:-notes}"]
       interval: 5s
