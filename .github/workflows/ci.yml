@@ -153,7 +153,11 @@ jobs:
           done
           curl -fsS --max-time 3 http://127.0.0.1:8000/health
           docker exec lab01-app env | grep -q DATABASE_URL
-          docker logs lab01-app --tail 5 | grep -q "Database is ready"
+          # "Database is ready" is printed once by wait_for_db.py
+          # before gunicorn starts, and gunicorn's own startup lines
+          # push it out of a --tail 5 window (the previous run's
+          # last five lines were all gunicorn). Read the whole log.
+          docker logs lab01-app 2>&1 | grep -q "Database is ready"
           docker stop lab01-app lab01-db
           docker rm lab01-app lab01-db
           docker network rm lab01
