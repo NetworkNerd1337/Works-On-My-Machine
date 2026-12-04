@@ -122,7 +122,11 @@ jobs:
             echo "The image should have refused to start without DATABASE_URL."
             exit 1
           fi
-          docker logs lab01-fail | grep -q "DATABASE_URL is not set"
+          # The entrypoint prints the error to stderr, and `docker logs`
+          # sends the container's stderr to its own stderr — which a
+          # bare pipe does not catch. Merge the streams first, or the
+          # grep reads an empty stdin and the step dies.
+          docker logs lab01-fail 2>&1 | grep -q "DATABASE_URL is not set"
           docker rm lab01-fail
           echo "The image refuses to start without DATABASE_URL, as designed."
           # With a database on a shared network, it answers.
